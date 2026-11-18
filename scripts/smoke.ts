@@ -118,10 +118,19 @@ try {
     const resumed = await sandbox.resume(ctx, { kind: "blank" }, state);
     assert.equal((await run(resumed, "echo again")).stdout, "again\n");
   });
+  await step("onSessionIdle suspends, and the next command wakes it with its files", async () => {
+    await sandbox.onSessionIdle!(ctx, state, {});
+    await sandbox.onSessionIdle!(ctx, state, {});
+    const resumed = await sandbox.resume(ctx, { kind: "blank" }, state);
+    assert.equal((await run(resumed, "wc -c < /workspace/blob.bin")).stdout.trim(), "300000");
+  });
 } finally {
   await sandbox.onSessionEnd(ctx, state, { reason: "deleted" });
   console.log(`Deleted ${state.name}`);
 }
+await step("onSessionIdle succeeds for a deleted Sprite", async () => {
+  await sandbox.onSessionIdle!(ctx, state, {});
+});
 
 if (process.env.SMOKE_SKIP_FORK !== "1") {
   const key = createHash("sha256").update(randomUUID()).digest("hex");
