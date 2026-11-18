@@ -1,0 +1,37 @@
+{
+  "name": "@fly/eve-sandbox",
+  "version": "0.0.1",
+  "description": "Run eve agent sandboxes on Fly.io Sprites.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test 'test/**/*.test.ts'",
+    "example:install": "npm run build && npm pack && npm --prefix examples/agent install"
+  },
+  "license": "MIT",
+  "peerDependencies": {
+    "eve": "^1.0.2"
+  },
+  "dependencies": {
+    "@fly/sprites": "^0.2.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}
