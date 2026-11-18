@@ -177,7 +177,7 @@ export class FakeBackend implements SpritesBackend {
   }
 
   async suspend(name: string): Promise<void> {
-    this.suspended.push(name);
+    if (this.sprites.has(name)) this.suspended.push(name);
   }
 }
 

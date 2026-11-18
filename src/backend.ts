@@ -36,8 +36,12 @@ export interface SpritesBackend {
   checkpoint(name: string, comment: string): Promise<string>;
   /** Creates `target` from a checkpoint of `source`. Provider-backed Sprites only. */
   fork(source: string, checkpointId: string, target: string): Promise<void>;
-  /** Suspends compute and keeps memory and files. Provider-backed Sprites only. */
-  suspend(name: string): Promise<void>;
+  /**
+   * Suspends compute and keeps memory and files. Leaves a Sprite that is
+   * already suspended or paused as it is, and succeeds when the Sprite is
+   * gone or being deleted. Provider-backed Sprites only.
+   */
+  suspend(name: string, signal?: AbortSignal): Promise<void>;
 }
 
 export interface SpritesBackendOptions {
@@ -60,8 +64,9 @@ export function createSpritesBackend(options: SpritesBackendOptions): SpritesBac
     `${client.baseURL}/v1/sprites/${encodeURIComponent(name)}${path}`;
 
   // fork and suspend answer with an NDJSON event stream whose last event is
-  // the outcome; an `error` event carries a `reason`.
-  async function postEvents(name: string, path: string, body: unknown): Promise<void> {
+  // the outcome; an `error` event carries a `reason`, or an `error` object
+  // with a `message`, such as `sprite_deleted` for a Sprite being deleted.
+  async function postEvents(name: string, path: string, body: unknown, signal?: AbortSignal): Promise<void> {
     const response = await fetch(spriteURL(name, path), {
       method: "POST",
       headers: {
@@ -69,6 +74,7 @@ export function createSpritesBackend(options: SpritesBackendOptions): SpritesBac
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
+      ...(signal === undefined ? {} : { signal }),
     });
     const text = await response.text();
     if (!response.ok) {
@@ -79,17 +85,20 @@ export function createSpritesBackend(options: SpritesBackendOptions): SpritesBac
     }
     for (const line of text.split("\n")) {
       if (line.trim() === "") continue;
-      let event: { type?: unknown; reason?: unknown };
+      let event: { type?: unknown; reason?: unknown; error?: { code?: unknown; message?: unknown } };
       try {
-        event = JSON.parse(line) as { type?: unknown; reason?: unknown };
+        event = JSON.parse(line) as typeof event;
       } catch {
         continue;
       }
       if (event.type === "error") {
+        const reason = String(event.reason ?? event.error?.message);
+        const code = typeof event.error?.code === "string" ? event.error.code : undefined;
         throw new SpritesOperationError(
-          `Sprites ${path} failed for "${name}": ${String(event.reason)}`,
+          `Sprites ${path} failed for "${name}": ${reason}`,
           response.status,
-          String(event.reason),
+          reason,
+          code,
         );
       }
     }
@@ -184,24 +193,33 @@ export function createSpritesBackend(options: SpritesBackendOptions): SpritesBac
       await postEvents(source, "/fork", { id: checkpointId, new_sprite_name: target });
     },
 
-    async suspend(name) {
-      await postEvents(name, "/suspend", {});
+    async suspend(name, signal) {
+      try {
+        await postEvents(name, "/suspend", {}, signal);
+      } catch (error) {
+        // A missing Sprite answers 404. One still being deleted answers 200
+        // with a `sprite_deleted` event, while GET goes on finding it.
+        const deleted = error instanceof SpritesOperationError && error.code === "sprite_deleted";
+        if (!deleted && statusOf(error) !== 404) throw error;
+      }
     },
   };
 
   return backend;
 }
 
-/** A failed fork or suspend, with the HTTP status and the API's `reason` when it gave one. */
+/** A failed fork or suspend, with the HTTP status and the API's `reason` and `code` when it gave them. */
 export class SpritesOperationError extends Error {
   readonly status: number;
   readonly reason: string | undefined;
+  readonly code: string | undefined;
 
-  constructor(message: string, status: number, reason?: string) {
+  constructor(message: string, status: number, reason?: string, code?: string) {
     super(message);
     this.name = "SpritesOperationError";
     this.status = status;
     this.reason = reason;
+    this.code = code;
   }
 }
 

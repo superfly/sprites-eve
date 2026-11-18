@@ -2,7 +2,7 @@
 
 Run [eve](https://eve.dev) agent sandboxes on [Sprites](https://fly.io/sprites). Each eve session gets its own Sprite: commands and file tools run in it, it pauses when the session goes quiet, and it is deleted when the session ends.
 
-**Status: prototype.** On provider-backed Sprites it passes a smoke test against the real Sprites API, and the example agent in `examples/agent` has run real eve sessions on it, under both `eve dev` and a built server. Those sessions were driven by a scripted stand-in model, not a language model; see [What is not verified](#what-is-not-verified).
+**Status: prototype.** On provider-backed Sprites it passes a smoke test against the real Sprites API, and the example agent in `examples/agent` has run real eve sessions on it, under both `eve dev` and a built server, driven by a scripted stand-in model. On `eve@1.1.0` it has also run a session driven by Claude under `eve dev`. See [What is not verified](#what-is-not-verified).
 
 ## Use
 
@@ -35,6 +35,7 @@ export default defineAgent({
 | `workspaceRoot` | `/workspace` | Where commands start; created if missing |
 | `env` | `{}` | Variables set on every command |
 | `suspendOnStop` | `false` | Suspend on `sandbox.stop()` instead of waiting for the Sprite to pause itself |
+| `idleTimeoutMs` | `300000` | eve's own option: how long a session stays idle before eve suspends its Sprite. `false` leaves the Sprite to pause itself |
 | `baseURL` | `https://api.sprites.dev` | |
 
 `open()` takes `networkPolicy`, and the sandbox has `setNetworkPolicy()`. Both accept `"allow-all"`, `"deny-all"` or `{ allow: [...domains] }`. Sprites filter egress by domain, so subnets and per-request rules throw.
@@ -45,6 +46,7 @@ export default defineAgent({
 |---|---|
 | `start` | Create the Sprite `<namespace>-<hash of session id>`, or fork it from the template; a name that already exists is reused |
 | `resume` | Look the Sprite up; a missing one starts the session fresh |
+| `onSessionIdle` | Suspend the Sprite. One that is already paused, suspended or gone is left as it is |
 | `onSessionEnd` | Delete the Sprite |
 | `spawn` | `bash -lc` over the exec WebSocket |
 | `readFile`, `writeFiles`, `removePath` | Commands over exec (`cat`, `rm`), not the filesystem API |
@@ -64,14 +66,13 @@ The template Sprite (`<namespace>-tpl-<key>`) is kept, asleep, for as long as se
 
 ## What is not verified
 
-- A session driven by a real language model. The example's scripted model issues fixed `bash`, `write_file`, `edit_file` and `read_file` calls, so eve's session, tool and sandbox machinery is real but the choice of calls is not.
+- A language model driving a built server. Claude has driven the example only under `eve dev`; built-server runs used the scripted model.
 - A deployment to Vercel. The example has run only on this machine, where `externalDependencies` resolves the SDK from `node_modules`.
-- Legacy (non-provider-backed) Sprites. Everything but fork should work there, since it all goes through exec, but the smoke test has only run on provider-backed ones.
+- Legacy (non-provider-backed) Sprites. Everything but fork and suspend should work there, since it all goes through exec, but the smoke test has only run on provider-backed ones. Without suspend, `onSessionIdle` fails, eve logs it and moves on, and the Sprite pauses itself.
 - `suspendOnStop`, and fork limits when many sessions fork one checkpoint.
 
 ## Known gaps
 
-- No `onSessionIdle`. It is documented by eve but not in the published `eve@1.0.2` types.
 - A network policy is applied just after the Sprite is created. If applying it fails, the Sprite is deleted; a process crash between the two leaves it unrestricted.
 - `writeFiles` runs one command per file, eight at a time. Large seeds will be slow.
 - `readFile` buffers the whole file.

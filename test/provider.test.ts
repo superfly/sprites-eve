@@ -217,6 +217,20 @@ test("onSessionEnd deletes the session's Sprite, with or without recorded state"
   await sandbox.onSessionEnd(session("never-started"), null, { reason: "failed" });
 });
 
+test("onSessionIdle suspends the session's Sprite, and succeeds when it is gone", async () => {
+  const { backend, sandbox } = setup();
+  const { state } = await sandbox.start(session("s"), undefined, { kind: "blank" });
+  await sandbox.start(session("other"), undefined, { kind: "blank" });
+
+  await sandbox.onSessionIdle!(session("s"), null, {});
+  await sandbox.onSessionIdle!(session("s"), state, {});
+  assert.deepEqual(backend.suspended, [state.name, state.name]);
+  assert.equal(backend.sprites.has(state.name), true);
+
+  await sandbox.onSessionIdle!(session("never-started"), null, {});
+  assert.deepEqual(backend.suspended, [state.name, state.name]);
+});
+
 test("an invalid namespace is rejected when the environment is defined", () => {
   assert.throws(() => setup({ namespace: "Not_Valid" }), /namespace/);
   assert.throws(() => setup({ namespace: "this-namespace-is-too-long" }), /namespace/);

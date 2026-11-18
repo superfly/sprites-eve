@@ -151,6 +151,12 @@ export function createSpritesImplementation(
       return connectTo(name);
     },
 
+    async onSessionIdle(ctx, state, { signal }) {
+      // Never wakes the Sprite: suspending one that is paused, suspended or
+      // gone leaves it as it is.
+      await getBackend().suspend(recordedName(state) ?? nameFor(ctx.session.id), signal);
+    },
+
     async onSessionEnd(ctx, state) {
       await getBackend().destroy(recordedName(state) ?? nameFor(ctx.session.id));
     },
