@@ -2,7 +2,9 @@
 
 Run [eve](https://eve.dev) agent sandboxes on [Sprites](https://fly.io/sprites). Each eve session gets its own Sprite: commands and file tools run in it, it pauses when the session goes quiet, and it is deleted when the session ends.
 
-**Status: prototype.** On provider-backed Sprites it passes a smoke test against the real Sprites API, and the example agent in `examples/agent` has run real eve sessions on it, under both `eve dev` and a built server, driven by a scripted stand-in model. On `eve@1.1.0` it has also run a session driven by Claude under `eve dev`. See [What is not verified](#what-is-not-verified).
+**Requires Sprites 2.** This package supports provider-backed Sprites (Sprites 2) only. eve builds an agent's template once and starts every session from it; here that is a checkpoint forked for each session, and legacy Sprites cannot fork. See [Templates](#templates).
+
+**Status: prototype.** It passes a smoke test against the real Sprites API, and the example agent in `examples/agent` has run real eve sessions on it, under both `eve dev` and a built server, driven by a scripted stand-in model. On `eve@1.1.0` it has also run a session driven by Claude under `eve dev`. See [What is not verified](#what-is-not-verified).
 
 ## Use
 
@@ -53,22 +55,23 @@ export default defineAgent({
 | `stop` | Nothing by default: a Sprite pauses about 30 seconds after its last activity and keeps its files |
 | `prepare` | See below |
 
-Files go through exec because the filesystem API differs by runtime. On provider-backed Sprites its read and delete paths answer 502, and its write creates files owned by root, which the agent's own commands (run as `sprite`) could not then change. Exec works the same everywhere and writes as that user.
+Files go through exec because the filesystem API does not do the job on provider-backed Sprites: its read and delete paths answer 502, and its write creates files owned by root, which the agent's own commands (run as `sprite`) could not then change. Exec writes as that user.
 
-## Templates need fork
+## Templates
 
-eve bakes an agent's workspace files, skills and `prepare` step into a template at build time, and expects each session's sandbox to start from it.
+eve bakes an agent's workspace files, skills and `prepare` step into a template at build time, and expects each session's sandbox to start from it. `prepare` runs once for each template, never once for each session.
 
-- An agent with none of those gets a blank Sprite per session. This works on every Sprite.
-- Otherwise `prepare` seeds a template Sprite, checkpoints it, and each session forks that checkpoint. Fork exists only on provider-backed Sprites, where the smoke test exercises it. Elsewhere the build succeeds and the first session fails with an error that says so.
+- An agent with none of those gets a blank Sprite per session.
+- Otherwise `prepare` seeds a template Sprite, checkpoints it, and each session forks that checkpoint.
 
 The template Sprite (`<namespace>-tpl-<key>`) is kept, asleep, for as long as sessions fork from it. Nothing deletes old templates yet.
+
+Fork is why the package needs Sprites 2. On a legacy Sprite the build succeeds and the first session fails with an error that says fork is missing. Nothing here has been run on legacy Sprites, and there is no plan to support them.
 
 ## What is not verified
 
 - A language model driving a built server. Claude has driven the example only under `eve dev`; built-server runs used the scripted model.
 - A deployment to Vercel. The example has run only on this machine, where `externalDependencies` resolves the SDK from `node_modules`.
-- Legacy (non-provider-backed) Sprites. Everything but fork and suspend should work there, since it all goes through exec, but the smoke test has only run on provider-backed ones. Without suspend, `onSessionIdle` fails, eve logs it and moves on, and the Sprite pauses itself.
 - `suspendOnStop`, and fork limits when many sessions fork one checkpoint.
 
 ## Known gaps
