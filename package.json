@@ -1,7 +1,23 @@
 {
-  "name": "@fly/eve-sandbox",
+  "name": "@flydotio/sprites-eve",
   "version": "0.0.1",
   "description": "Run eve agent sandboxes on Fly.io Sprites.",
+  "keywords": [
+    "eve",
+    "sandbox",
+    "sprites",
+    "fly.io",
+    "agents"
+  ],
+  "homepage": "https://github.com/superfly/sprites-eve#readme",
+  "bugs": {
+    "url": "https://github.com/superfly/sprites-eve/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/superfly/sprites-eve.git"
+  },
+  "license": "MIT",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -12,10 +28,15 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -23,7 +44,6 @@
     "test": "node --test 'test/**/*.test.ts'",
     "example:install": "npm run build && npm pack && npm --prefix examples/agent install"
   },
-  "license": "MIT",
   "peerDependencies": {
     "eve": "^1.1.0"
   },
