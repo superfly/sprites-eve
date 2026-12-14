@@ -132,13 +132,7 @@ SPRITES_TOKEN=... node scripts/smoke.ts
 
 ## Release
 
-Bump `version` in `package.json` on `main`, then publish from a clean checkout:
-
-```bash
-npm ci
-npm run build
-npm publish
-```
+Publishing a GitHub release tagged `v<version>` publishes the package to npm. See [RELEASING.md](RELEASING.md).
 
 ## Security
 
