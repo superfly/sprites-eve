@@ -1,5 +1,5 @@
 import { defineSandbox } from "eve/sandbox";
-import { SpritesSandbox } from "@fly/eve-sandbox";
+import { SpritesSandbox } from "@flydotio/sprites-eve";
 
 // Reads SPRITES_TOKEN. The files under ./workspace and this prepare step are
 // baked into a template Sprite at build time; each session forks it.

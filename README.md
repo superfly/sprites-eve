@@ -1,17 +1,25 @@
-# @fly/eve-sandbox
+# @flydotio/sprites-eve
 
 Run [eve](https://eve.dev) agent sandboxes on [Sprites](https://fly.io/sprites). Each eve session gets its own Sprite: commands and file tools run in it, it pauses when the session goes quiet, and it is deleted when the session ends.
 
 **Requires Sprites 2.** This package supports provider-backed Sprites (Sprites 2) only. eve builds an agent's template once and starts every session from it; here that is a checkpoint forked for each session, and legacy Sprites cannot fork. See [Templates](#templates).
 
-**Status: prototype.** It passes a smoke test against the real Sprites API, and the example agent in `examples/agent` has run real eve sessions on it, under both `eve dev` and a built server, driven by a scripted stand-in model. On `eve@1.1.0` it has also run a session driven by Claude under `eve dev`. See [What is not verified](#what-is-not-verified).
+**Status: prototype.** It passes a smoke test against the real Sprites API, and the example agent in `examples/agent` has run real eve sessions on it, under both `eve dev` and a built server, driven by a scripted stand-in model. On `eve@1.1.0` it has also run a session driven by Claude under `eve dev`, and on `eve@1.9.0` the smoke test and both example runs pass. See [What is not verified](#what-is-not-verified).
+
+## Install
+
+```bash
+npm install @flydotio/sprites-eve
+```
+
+`eve` 1.1.0 or later is a peer dependency.
 
 ## Use
 
 ```ts
 // agent/sandbox.ts
 import { defineSandbox } from "eve/sandbox";
-import { SpritesSandbox } from "@fly/eve-sandbox";
+import { SpritesSandbox } from "@flydotio/sprites-eve";
 
 export const environment = SpritesSandbox.environment();
 
@@ -71,7 +79,7 @@ Fork is why the package needs Sprites 2. On a legacy Sprite the build succeeds a
 ## What is not verified
 
 - A language model driving a built server. Claude has driven the example only under `eve dev`; built-server runs used the scripted model.
-- A deployment to Vercel. The example has run only on this machine, where `externalDependencies` resolves the SDK from `node_modules`.
+- A deployment to Vercel. The example has run only locally, where `externalDependencies` resolves the SDK from `node_modules`.
 - `suspendOnStop`, and fork limits when many sessions fork one checkpoint.
 
 ## Known gaps
@@ -121,3 +129,21 @@ The smoke test runs against the real API. It creates three Sprites in the token'
 ```bash
 SPRITES_TOKEN=... node scripts/smoke.ts
 ```
+
+## Release
+
+Bump `version` in `package.json` on `main`, then publish from a clean checkout:
+
+```bash
+npm ci
+npm run build
+npm publish
+```
+
+## Security
+
+Report vulnerabilities to security@fly.io, not in a public issue. See [Fly.io's security policy](https://docs.fly.io/security).
+
+## License
+
+[MIT](LICENSE)
