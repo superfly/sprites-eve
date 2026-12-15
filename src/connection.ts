@@ -28,11 +28,12 @@ export interface ConnectOptions {
  * cap one argument at 8 KiB. Longer scripts go through a file instead.
  */
 const INLINE_COMMAND_BYTES = 4_096;
-const WRITE_CONCURRENCY = 8;
+const MAX_BATCH_FILES = 256;
+const MAX_BATCH_BYTES = 8 * 1024 * 1024;
 const STDIN_CHUNK_BYTES = 64 * 1024;
 const MISSING_PATH_EXIT_CODE = 44;
 
-// File operations run as commands, with the path in `EVE_PATH`. Exec behaves
+// File operations run as commands. Exec behaves
 // the same on every Sprite runtime and acts as the user the agent's own
 // commands run as, so the agent can change what eve wrote. The filesystem API
 // does neither: provider-backed Sprites have no read or delete, and write
@@ -44,6 +45,20 @@ export const READ_FILE_SCRIPT =
 
 /** Writes stdin to the path, creating its parent directories. */
 export const WRITE_FILE_SCRIPT = 'mkdir -p -- "$(dirname -- "$EVE_PATH")" && cat > "$EVE_PATH"';
+
+// One JSON line lists paths and byte counts, followed by the raw file bytes.
+// Neither filenames nor contents enter the shell command or the exec URL.
+const WRITE_BATCH_SCRIPT = `exec python3 -I -c '
+import json, os, sys
+stream = sys.stdin.buffer
+for path, size in json.loads(stream.readline()):
+    data = stream.read(size)
+    if len(data) != size:
+        sys.exit(f"Incomplete transfer for {path!r}")
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "wb") as target:
+        target.write(data)
+'`;
 
 /** `-d` lets a non-recursive remove take an empty directory, as well as a file. */
 export const removePathScript = (options: { force: boolean; recursive: boolean }) =>
@@ -119,16 +134,16 @@ export function connect(
     return process;
   };
 
-  /** Runs one of the file scripts against `path` and collects what it printed. */
+  /** Runs a file script and collects what it printed. */
   async function fileCommand(
     script: string,
-    path: string,
+    path: string | undefined,
     signal: AbortSignal | undefined,
     input?: Uint8Array,
   ): Promise<{ exitCode: number; stdout: Uint8Array; stderr: string }> {
     const process = await spawn({
       command: script,
-      env: { EVE_PATH: path },
+      env: path === undefined ? {} : { EVE_PATH: path },
       workingDirectory: "/",
       stdin: input !== undefined,
       ...(signal === undefined ? {} : { signal }),
@@ -165,16 +180,28 @@ export function connect(
     },
 
     async writeFiles({ files, signal }) {
-      let next = 0;
-      const worker = async () => {
-        for (;;) {
-          const file = files[next];
-          next += 1;
-          if (file === undefined) return;
-          await writeFile(file.path, file.content, signal);
+      for (let start = 0; start < files.length;) {
+        signal?.throwIfAborted();
+        const first = files[start]!;
+        let bytes = first.content.byteLength;
+        let end = start + 1;
+        while (end < files.length && end - start < MAX_BATCH_FILES) {
+          bytes += files[end]!.content.byteLength;
+          if (bytes > MAX_BATCH_BYTES) break;
+          end++;
         }
-      };
-      await Promise.all(Array.from({ length: Math.min(WRITE_CONCURRENCY, files.length) }, worker));
+        if (end === start + 1) {
+          // Stream single files, including files larger than a batch, without copying.
+          await writeFile(first.path, first.content, signal);
+        } else {
+          const batch = files.slice(start, end);
+          const header = JSON.stringify(batch.map(({ path, content }) => [path, content.byteLength]));
+          const input = Buffer.concat([Buffer.from(header + "\n"), ...batch.map((file) => file.content)]);
+          const result = await fileCommand(WRITE_BATCH_SCRIPT, undefined, signal, input);
+          if (result.exitCode !== 0) throw commandError("write files", result);
+        }
+        start = end;
+      }
     },
 
     async removePath({ path, force, recursive, signal }) {

@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { connect, toSpritesNetworkPolicy } from "../src/connection.ts";
 import { FakeBackend, text } from "./fake-backend.ts";
@@ -117,12 +121,62 @@ test("spawn does not start a command for an aborted signal", async () => {
   assert.equal(backend.spawns.length, 0);
 });
 
+test("writeFiles transfers a whole seed in one exec, preserving literal paths and binary data", async (t) => {
+  const { backend, connection } = setup();
+  const root = await mkdtemp(join(tmpdir(), "eve-seed-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const files = Array.from({ length: 20 }, (_, index) => ({
+    path: join(root, "nested", `${index} ' $(echo hi) 雪\n.bin`),
+    content: new Uint8Array(index * 1000).map((_, i) => (i + index) % 256),
+  }));
+  // Run the actual Sprite command so the test exercises both sides of the transfer.
+  backend.onCommand = ({ file, args, process }) => {
+    process.emit("spawn");
+    process.stdin.once("end", () => {
+      const result = spawnSync(file, args, { input: Buffer.concat(process.stdinChunks) });
+      process.finish(result.status ?? -1, result.stdout, result.stderr.toString());
+    });
+  };
+
+  await connection.writeFiles({ files: [] });
+  assert.equal(backend.spawns.length, 0);
+  await connection.writeFiles({ files });
+  assert.equal(backend.spawns.length, 1);
+  const { args, env } = backend.spawns[0]!;
+  assert.ok(!JSON.stringify({ args, env }).includes(root));
+  for (const { path, content } of files) assert.deepEqual(await readFile(path), Buffer.from(content));
+
+  await assert.rejects(
+    connection.writeFiles({ files: [files[1]!, { path: root, content: text("x") }] }),
+    /Is a directory/,
+  );
+
+  const input = Buffer.concat(backend.spawns[0]!.process.stdinChunks);
+  const truncated = spawnSync("bash", args, { input: input.subarray(0, -1) });
+  assert.notEqual(truncated.status, 0);
+  assert.match(truncated.stderr.toString(), /Incomplete transfer/);
+  assert.deepEqual(await readFile(files[19]!.path), Buffer.from(files[19]!.content));
+});
+
+test("writeFiles bounds each exec by file count and content size", async () => {
+  const { backend, connection } = setup();
+  const files = Array.from({ length: 256 }, (_, i) => ({ path: `/workspace/${i}`, content: text("a") }));
+  const half = new Uint8Array(4 * 1024 * 1024);
+  await connection.writeFiles({
+    files: [
+      ...files,
+      { path: "/workspace/a", content: half },
+      { path: "/workspace/b", content: half },
+      { path: "/workspace/last", content: text("z") },
+    ],
+  });
+  assert.equal(backend.spawns.length, 3);
+  assert.equal(backend.spawns[2]!.env.EVE_PATH, "/workspace/last");
+});
+
 test("files round-trip, and a missing file reads as null", async () => {
   const { connection } = setup();
-
-  await connection.writeFiles({
-    files: Array.from({ length: 20 }, (_, index) => ({ path: `/workspace/${index}.txt`, content: text(`${index}`) })),
-  });
+  await connection.writeFiles({ files: [{ path: "/workspace/19.txt", content: text("19") }] });
 
   assert.deepEqual(await connection.readFile({ path: "/workspace/19.txt" }), text("19"));
   assert.equal(await connection.readFile({ path: "/workspace/missing.txt" }), null);

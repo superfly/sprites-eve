@@ -86,9 +86,16 @@ try {
     const survivors = await run(connection, "sleep 1; pgrep -x sleep | xargs -r ps -o pid=,ppid=,args= -p");
     assert.equal(survivors.stdout.trim(), "");
   });
-  await step("files", async () => {
+  await step("batched files", async () => {
     const content = encode("contents");
-    await connection.writeFiles({ files: [{ path: "/workspace/deep/dir/file.txt", content }] });
+    const binary = new Uint8Array(100_000).map((_, i) => i % 256);
+    await connection.writeFiles({
+      files: [
+        { path: "/workspace/deep/dir/file.txt", content },
+        { path: "/workspace/deep/dir/data file.bin", content: binary },
+      ],
+    });
+    assert.deepEqual(await connection.readFile({ path: "/workspace/deep/dir/data file.bin" }), binary);
     const read = await connection.readFile({ path: "/workspace/deep/dir/file.txt" });
     assert.deepEqual(new Uint8Array(read as Uint8Array), content);
     assert.equal(await connection.readFile({ path: "/workspace/missing.txt" }), null);
