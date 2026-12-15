@@ -59,11 +59,13 @@ export default defineAgent({
 | `onSessionIdle` | Suspend the Sprite. One that is already paused, suspended or gone is left as it is |
 | `onSessionEnd` | Delete the Sprite |
 | `spawn` | `bash -lc` over the exec WebSocket |
-| `readFile`, `writeFiles`, `removePath` | Commands over exec (`cat`, `rm`), not the filesystem API |
+| `readFile`, `writeFiles`, `removePath` | Commands over exec as the sandbox user |
 | `stop` | Nothing by default: a Sprite pauses about 30 seconds after its last activity and keeps its files |
 | `prepare` | See below |
 
-Files go through exec because the filesystem API does not do the job on provider-backed Sprites: its read and delete paths answer 502, and its write creates files owned by root, which the agent's own commands (run as `sprite`) could not then change. Exec writes as that user.
+Files go through exec as `sprite` so the agent can edit them. `writeFiles` sends up to 256 files and 8 MiB of content per exec call. Python 3 on the Sprite reads the paths and binary contents from stdin and writes the files in order. Single files, including files larger than 8 MiB, stream directly to `cat`.
+
+If a write fails, the call stops. Files already written stay on disk.
 
 ## Templates
 
@@ -85,7 +87,6 @@ Fork is why the package needs Sprites 2. On a legacy Sprite the build succeeds a
 ## Known gaps
 
 - A network policy is applied just after the Sprite is created. If applying it fails, the Sprite is deleted; a process crash between the two leaves it unrestricted.
-- `writeFiles` runs one command per file, eight at a time. Large seeds will be slow.
 - `readFile` buffers the whole file.
 - Command environment variables travel in the exec URL's query string, as the SDK sends them.
 - No retention limit for keyed tool sessions, so `toolSessions` is off.
