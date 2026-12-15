@@ -48,7 +48,8 @@ export const WRITE_FILE_SCRIPT = 'mkdir -p -- "$(dirname -- "$EVE_PATH")" && cat
 
 // One JSON line lists paths and byte counts, followed by the raw file bytes.
 // Neither filenames nor contents enter the shell command or the exec URL.
-const WRITE_BATCH_SCRIPT = `exec python3 -I -c '
+// Match the UTF-8 paths used by single-file commands regardless of the Sprite locale.
+const WRITE_BATCH_SCRIPT = `exec python3 -I -X utf8 -c '
 import json, os, sys
 stream = sys.stdin.buffer
 for path, size in json.loads(stream.readline()):

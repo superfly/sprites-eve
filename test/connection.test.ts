@@ -146,16 +146,39 @@ test("writeFiles transfers a whole seed in one exec, preserving literal paths an
   assert.ok(!JSON.stringify({ args, env }).includes(root));
   for (const { path, content } of files) assert.deepEqual(await readFile(path), Buffer.from(content));
 
-  await assert.rejects(
-    connection.writeFiles({ files: [files[1]!, { path: root, content: text("x") }] }),
-    /Is a directory/,
-  );
-
   const input = Buffer.concat(backend.spawns[0]!.process.stdinChunks);
   const truncated = spawnSync("bash", args, { input: input.subarray(0, -1) });
   assert.notEqual(truncated.status, 0);
   assert.match(truncated.stderr.toString(), /Incomplete transfer/);
   assert.deepEqual(await readFile(files[19]!.path), Buffer.from(files[19]!.content));
+
+  // Fail inside the first batch, leaving one more batch queued.
+  const pending = Array.from({ length: 257 }, (_, i) => ({ path: join(root, `pending-${i}`), content: text(`${i}`) }));
+  pending[1]!.path = root;
+  await assert.rejects(connection.writeFiles({ files: pending }), /Is a directory/);
+  assert.equal(await readFile(pending[0]!.path, "utf8"), "0");
+  await assert.rejects(readFile(pending[2]!.path), { code: "ENOENT" });
+  await assert.rejects(readFile(pending[256]!.path), { code: "ENOENT" });
+  assert.equal(backend.spawns.length, 2);
+});
+
+test("writeFiles preserves UTF-8 paths under a Latin-1 Sprite locale", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "eve-locale-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const locale = "en_US.ISO-8859-1";
+  const built = spawnSync("localedef", ["--no-archive", "-i", "en_US", "-f", "ISO-8859-1", join(root, locale)]);
+  if (built.status !== 0) return t.skip("Latin-1 locale data unavailable");
+
+  const { backend, connection } = setup();
+  const files = ["café", "雪"].map((name) => ({ path: join(root, name), content: text(name) }));
+  await connection.writeFiles({ files });
+  const call = backend.spawns[0]!;
+  const result = spawnSync(call.file, call.args, {
+    input: Buffer.concat(call.process.stdinChunks),
+    env: { ...process.env, LC_ALL: locale, LOCPATH: root },
+  });
+  assert.equal(result.status, 0, result.stderr.toString());
+  for (const file of files) assert.deepEqual(await readFile(file.path), Buffer.from(file.content));
 });
 
 test("writeFiles bounds each exec by file count and content size", async () => {
