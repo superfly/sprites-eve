@@ -48,7 +48,7 @@
     "eve": "^1.1.0"
   },
   "dependencies": {
-    "@fly/sprites": "^0.2.5"
+    "@fly/sprites": "^0.3.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
